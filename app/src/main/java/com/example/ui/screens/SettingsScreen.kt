@@ -46,6 +46,7 @@ fun SettingsScreen(
     preferences: KeyboardPreferences,
     onFlexModeChange: (Boolean) -> Unit,
     onMultiActionChange: (Boolean) -> Unit,
+    onAutoCapChange: (Boolean) -> Unit,
     onKeyDensityChange: (KeyDensity) -> Unit,
     onNumberRowChange: (Boolean) -> Unit,
     onKeyPopupsChange: (Boolean) -> Unit,
@@ -86,6 +87,14 @@ fun SettingsScreen(
                         checked = preferences.multiActionModifiers,
                         onCheckedChange = onMultiActionChange,
                         testTag = "toggle_multi_action_modifiers"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                    ToggleRow(
+                        title = "Auto-Capitalize Sentences",
+                        subtitle = "Automatically capitalize at the start of sentences and after . ! ?",
+                        checked = preferences.autoCapitalization,
+                        onCheckedChange = onAutoCapChange,
+                        testTag = "toggle_auto_capitalization"
                     )
                 }
             }

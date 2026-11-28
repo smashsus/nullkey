@@ -24,6 +24,12 @@ interface KeyDispatcher {
     fun switchToNextIme()
 }
 
+enum class SentenceCapsState {
+    EXPECTING_CAP,
+    MID_SENTENCE,
+    AFTER_PUNCTUATION
+}
+
 data class KeyboardUiState(
     val layer: KeyboardLayer = KeyboardLayer.ALPHA,
     val modifiers: ModifierStatus = ModifierStatus()
@@ -38,11 +44,13 @@ class KeyboardController(
     val uiState: StateFlow<KeyboardUiState> = _uiState.asStateFlow()
 
     private var lastNonFnLayer: KeyboardLayer = KeyboardLayer.ALPHA
+    private var sentenceState: SentenceCapsState = SentenceCapsState.MID_SENTENCE
 
     fun onKeyPressed(
         action: KeyAction,
         isLongPress: Boolean = false,
-        multiActionToggle: Boolean = true
+        multiActionToggle: Boolean = true,
+        autoCapEnabled: Boolean = false
     ) {
         when (action) {
             is KeyAction.ShiftModifier -> handleModifierToggle(
@@ -86,22 +94,55 @@ class KeyboardController(
             is KeyAction.Backspace -> {
                 val meta = computeMetaState(_uiState.value.modifiers)
                 dispatcher.backspace(meta)
+                if (_uiState.value.modifiers.shift == ModifierState.LATCHED) {
+                    _uiState.update { it.copy(modifiers = it.modifiers.copy(shift = ModifierState.OFF)) }
+                }
+                sentenceState = SentenceCapsState.MID_SENTENCE
                 consumeLatchedModifiers()
             }
             is KeyAction.Enter -> {
-                val meta = computeMetaState(_uiState.value.modifiers)
+                val mods = _uiState.value.modifiers
+                val meta = computeMetaState(mods)
                 dispatcher.enter(meta)
                 consumeLatchedModifiers()
+                if (!mods.isCtrlActive && !mods.isAltActive) {
+                    sentenceState = SentenceCapsState.EXPECTING_CAP
+                    maybeLatchAutoCap(autoCapEnabled)
+                }
             }
             is KeyAction.Space -> {
                 val mods = _uiState.value.modifiers
                 if (mods.isCtrlActive || mods.isAltActive) {
                     dispatcher.sendKeyEvent(KeyEvent.KEYCODE_SPACE, computeMetaState(mods), "SPACE")
+                    consumeLatchedModifiers()
                 } else {
                     dispatcher.commitText(" ")
+                    consumeLatchedModifiers()
+                    if (sentenceState == SentenceCapsState.AFTER_PUNCTUATION) {
+                        sentenceState = SentenceCapsState.EXPECTING_CAP
+                    }
+                    if (sentenceState == SentenceCapsState.EXPECTING_CAP) {
+                        maybeLatchAutoCap(autoCapEnabled)
+                    }
                 }
-                consumeLatchedModifiers()
             }
+        }
+    }
+
+    fun syncSentenceState(expectingCap: Boolean, autoCapEnabled: Boolean) {
+        sentenceState = if (expectingCap) {
+            SentenceCapsState.EXPECTING_CAP
+        } else {
+            SentenceCapsState.MID_SENTENCE
+        }
+        _uiState.update { state ->
+            val currentShift = state.modifiers.shift
+            val nextShift = when {
+                expectingCap && autoCapEnabled && currentShift == ModifierState.OFF -> ModifierState.LATCHED
+                !expectingCap && currentShift == ModifierState.LATCHED -> ModifierState.OFF
+                else -> currentShift
+            }
+            state.copy(modifiers = state.modifiers.copy(shift = nextShift))
         }
     }
 
@@ -118,7 +159,24 @@ class KeyboardController(
 
     fun resetModifiersAndLayer() {
         lastNonFnLayer = KeyboardLayer.ALPHA
+        sentenceState = SentenceCapsState.MID_SENTENCE
         _uiState.value = KeyboardUiState()
+    }
+
+    private fun maybeLatchAutoCap(autoCapEnabled: Boolean) {
+        if (!autoCapEnabled) return
+        _uiState.update { state ->
+            val mods = state.modifiers
+            if (mods.shift == ModifierState.OFF &&
+                !mods.isCtrlActive &&
+                !mods.isAltActive &&
+                state.layer != KeyboardLayer.FUNCTION_NAV
+            ) {
+                state.copy(modifiers = mods.copy(shift = ModifierState.LATCHED))
+            } else {
+                state
+            }
+        }
     }
 
     private inline fun handleModifierToggle(
@@ -133,10 +191,8 @@ class KeyboardController(
             val next = if (isLongPress) {
                 if (prev == ModifierState.LOCKED) ModifierState.OFF else ModifierState.LOCKED
             } else if (multiActionToggle) {
-                // Multi-Action Toggle Mode: tapping toggles ON (LOCKED) for multiple actions, tap again -> OFF
                 if (prev == ModifierState.OFF) ModifierState.LOCKED else ModifierState.OFF
             } else {
-                // Standard 1-shot mode
                 when (prev) {
                     ModifierState.OFF -> ModifierState.LATCHED
                     ModifierState.LATCHED -> if (allowDoubleTapLock) ModifierState.LOCKED else ModifierState.OFF
@@ -168,7 +224,9 @@ class KeyboardController(
     private fun handleCharacter(action: KeyAction.Character, isLongPress: Boolean) {
         val mods = _uiState.value.modifiers
         if (isLongPress && action.longPressAlt != null && !mods.isCtrlActive && !mods.isAltActive) {
-            dispatcher.commitText(action.longPressAlt)
+            val altText = action.longPressAlt
+            dispatcher.commitText(altText)
+            updateSentenceStateAfterText(altText)
             consumeLatchedModifiers()
             return
         }
@@ -181,10 +239,20 @@ class KeyboardController(
                 label = text,
                 shiftedChar = text
             )
+            sentenceState = SentenceCapsState.MID_SENTENCE
         } else {
             dispatcher.commitText(text)
+            updateSentenceStateAfterText(text)
         }
         consumeLatchedModifiers()
+    }
+
+    private fun updateSentenceStateAfterText(text: String) {
+        sentenceState = when {
+            text == "." || text == "!" || text == "?" -> SentenceCapsState.AFTER_PUNCTUATION
+            text.any { it.isLetterOrDigit() } -> SentenceCapsState.MID_SENTENCE
+            else -> sentenceState
+        }
     }
 
     private fun handleSpecialKey(action: KeyAction.SpecialKey) {
@@ -194,6 +262,15 @@ class KeyboardController(
             dispatcher.tab(meta)
         } else {
             dispatcher.sendKeyEvent(action.keyCode, meta, action.label)
+        }
+        if (action.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+            action.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+            action.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+            action.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+            action.keyCode == KeyEvent.KEYCODE_MOVE_HOME ||
+            action.keyCode == KeyEvent.KEYCODE_MOVE_END
+        ) {
+            sentenceState = SentenceCapsState.MID_SENTENCE
         }
         consumeLatchedModifiers()
     }

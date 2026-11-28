@@ -21,6 +21,7 @@ class PreferencesRepository(private val context: Context) {
     private object Keys {
         val FLEX_MODE = booleanPreferencesKey("flex_mode")
         val MULTI_ACTION_MODIFIERS = booleanPreferencesKey("multi_action_modifiers")
+        val AUTO_CAPITALIZATION = booleanPreferencesKey("auto_capitalization")
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
         val KEY_POPUPS = booleanPreferencesKey("key_popups")
         val SHOW_NUMBER_ROW = booleanPreferencesKey("show_number_row")
@@ -35,6 +36,7 @@ class PreferencesRepository(private val context: Context) {
         KeyboardPreferences(
             flexMode = prefs[Keys.FLEX_MODE] ?: false,
             multiActionModifiers = prefs[Keys.MULTI_ACTION_MODIFIERS] ?: true,
+            autoCapitalization = prefs[Keys.AUTO_CAPITALIZATION] ?: true,
             hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
             keyPopups = prefs[Keys.KEY_POPUPS] ?: true,
             showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: false,
@@ -48,6 +50,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setMultiActionModifiers(enabled: Boolean) {
         context.nullKeyDataStore.edit { it[Keys.MULTI_ACTION_MODIFIERS] = enabled }
+    }
+
+    suspend fun setAutoCapitalization(enabled: Boolean) {
+        context.nullKeyDataStore.edit { it[Keys.AUTO_CAPITALIZATION] = enabled }
     }
 
     suspend fun setHapticFeedback(enabled: Boolean) {

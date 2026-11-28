@@ -265,6 +265,7 @@ fun NullKeyApp(viewModel: MainViewModel = viewModel()) {
                                     preferences = preferences,
                                     onFlexModeChange = viewModel::setFlexMode,
                                     onMultiActionChange = viewModel::setMultiActionModifiers,
+                                    onAutoCapChange = viewModel::setAutoCapitalization,
                                     onKeyDensityChange = viewModel::setKeyDensity,
                                     onNumberRowChange = viewModel::setShowNumberRow,
                                     onKeyPopupsChange = viewModel::setKeyPopups,

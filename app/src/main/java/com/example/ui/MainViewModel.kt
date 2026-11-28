@@ -88,6 +88,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { preferencesRepository.setMultiActionModifiers(enabled) }
     }
 
+    fun setAutoCapitalization(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setAutoCapitalization(enabled) }
+    }
+
     fun setHapticFeedback(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setHapticFeedback(enabled) }
     }

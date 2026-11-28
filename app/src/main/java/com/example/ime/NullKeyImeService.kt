@@ -1,6 +1,7 @@
 package com.example.ime
 
 import android.inputmethodservice.InputMethodService
+import android.text.InputType
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.compose.runtime.collectAsState
@@ -53,6 +54,7 @@ class NullKeyImeService :
     private lateinit var preferencesRepository: PreferencesRepository
     private lateinit var controller: KeyboardController
     private val latestPreferences = MutableStateFlow(KeyboardPreferences())
+    private var autoCapAllowedForCurrentEditor = true
 
     override fun onCreate() {
         super.onCreate()
@@ -118,7 +120,8 @@ class NullKeyImeService :
                             controller.onKeyPressed(
                                 action = action,
                                 isLongPress = isLongPress,
-                                multiActionToggle = prefs.multiActionModifiers
+                                multiActionToggle = prefs.multiActionModifiers,
+                                autoCapEnabled = prefs.autoCapitalization && autoCapAllowedForCurrentEditor
                             )
                         },
                         showImeSwitchKey = offerImeSwitch,
@@ -133,9 +136,25 @@ class NullKeyImeService :
         super.onStartInputView(editorInfo, restarting)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+
+        autoCapAllowedForCurrentEditor = shouldAutoCapForEditor(editorInfo)
+        val autoCapActive = latestPreferences.value.autoCapitalization && autoCapAllowedForCurrentEditor
+
         if (!restarting) {
             controller.resetModifiersAndLayer()
         }
+
+        val beforeCursor = currentInputConnection?.getTextBeforeCursor(3, 0)?.toString()
+        val atSentenceStart = beforeCursor.isNullOrEmpty() ||
+            beforeCursor.endsWith("\n") ||
+            beforeCursor.endsWith(". ") ||
+            beforeCursor.endsWith("! ") ||
+            beforeCursor.endsWith("? ")
+
+        controller.syncSentenceState(
+            expectingCap = atSentenceStart,
+            autoCapEnabled = autoCapActive
+        )
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -155,5 +174,23 @@ class NullKeyImeService :
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         store.clear()
         super.onDestroy()
+    }
+
+    private fun shouldAutoCapForEditor(editorInfo: EditorInfo?): Boolean {
+        if (editorInfo == null) return true
+        val inputType = editorInfo.inputType
+        if (inputType == InputType.TYPE_NULL) return false
+        val typeClass = inputType and InputType.TYPE_MASK_CLASS
+        if (typeClass != InputType.TYPE_CLASS_TEXT) return false
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        return when (variation) {
+            InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_URI -> false
+            else -> true
+        }
     }
 }

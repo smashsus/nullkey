@@ -49,7 +49,6 @@ class KeyboardControllerTest {
         val controller = KeyboardController(dispatcher)
         val keyA = KeyAction.Character("a", "A", KeyEvent.KEYCODE_A)
 
-        // Single tap Shift in 1-shot mode -> LATCHED -> emits 'A' then resets to OFF
         controller.onKeyPressed(KeyAction.ShiftModifier, multiActionToggle = false)
         assertEquals(ModifierState.LATCHED, controller.uiState.value.modifiers.shift)
         controller.onKeyPressed(keyA, multiActionToggle = false)
@@ -57,7 +56,6 @@ class KeyboardControllerTest {
         assertEquals(listOf("A", "a"), dispatcher.committed)
         assertEquals(ModifierState.OFF, controller.uiState.value.modifiers.shift)
 
-        // Double tap Shift in 1-shot mode -> LOCKED -> stays locked across multiple keys
         controller.onKeyPressed(KeyAction.ShiftModifier, multiActionToggle = false)
         controller.onKeyPressed(KeyAction.ShiftModifier, multiActionToggle = false)
         assertEquals(ModifierState.LOCKED, controller.uiState.value.modifiers.shift)
@@ -73,13 +71,11 @@ class KeyboardControllerTest {
         val keyA = KeyAction.Character("a", "A", KeyEvent.KEYCODE_A)
         val keyC = KeyAction.Character("c", "C", KeyEvent.KEYCODE_C)
 
-        // Toggle Ctrl and Shift ON for multiple actions
         controller.onKeyPressed(KeyAction.CtrlModifier, multiActionToggle = true)
         controller.onKeyPressed(KeyAction.ShiftModifier, multiActionToggle = true)
         assertEquals(ModifierState.LOCKED, controller.uiState.value.modifiers.ctrl)
         assertEquals(ModifierState.LOCKED, controller.uiState.value.modifiers.shift)
 
-        // Fire two consecutive actions without re-tapping modifiers
         controller.onKeyPressed(keyA, multiActionToggle = true)
         controller.onKeyPressed(keyC, multiActionToggle = true)
 
@@ -89,11 +85,70 @@ class KeyboardControllerTest {
         assertTrue((dispatcher.keyEvents[1].second and KeyEvent.META_CTRL_ON) != 0)
         assertTrue((dispatcher.keyEvents[1].second and KeyEvent.META_SHIFT_ON) != 0)
 
-        // Tap Ctrl and Shift again to toggle OFF
         controller.onKeyPressed(KeyAction.CtrlModifier, multiActionToggle = true)
         controller.onKeyPressed(KeyAction.ShiftModifier, multiActionToggle = true)
         assertEquals(ModifierState.OFF, controller.uiState.value.modifiers.ctrl)
         assertEquals(ModifierState.OFF, controller.uiState.value.modifiers.shift)
+    }
+
+    @Test
+    fun autoCapitalizationAtSentenceStartAndAfterPeriod() {
+        val dispatcher = FakeDispatcher()
+        val controller = KeyboardController(dispatcher)
+        val keyH = KeyAction.Character("h", "H", KeyEvent.KEYCODE_H)
+        val keyI = KeyAction.Character("i", "I", KeyEvent.KEYCODE_I)
+        val keyDot = KeyAction.Character(".", ">", KeyEvent.KEYCODE_PERIOD)
+        val keyC = KeyAction.Character("c", "C", KeyEvent.KEYCODE_C)
+
+        // Start of sentence latches Shift automatically
+        controller.syncSentenceState(expectingCap = true, autoCapEnabled = true)
+        assertEquals(ModifierState.LATCHED, controller.uiState.value.modifiers.shift)
+
+        // Typing "hi" produces "Hi" even with multiActionToggle=true
+        controller.onKeyPressed(keyH, multiActionToggle = true, autoCapEnabled = true)
+        assertEquals(ModifierState.OFF, controller.uiState.value.modifiers.shift)
+        controller.onKeyPressed(keyI, multiActionToggle = true, autoCapEnabled = true)
+
+        // Space mid-sentence does NOT capitalize next word
+        controller.onKeyPressed(KeyAction.Space, multiActionToggle = true, autoCapEnabled = true)
+        assertEquals(ModifierState.OFF, controller.uiState.value.modifiers.shift)
+        controller.onKeyPressed(keyC, multiActionToggle = true, autoCapEnabled = true)
+
+        // Period alone (without space, e.g. domain/decimal) does NOT capitalize yet
+        controller.onKeyPressed(keyDot, multiActionToggle = true, autoCapEnabled = true)
+        assertEquals(ModifierState.OFF, controller.uiState.value.modifiers.shift)
+
+        // Space after period DOES latch Shift for the next sentence
+        controller.onKeyPressed(KeyAction.Space, multiActionToggle = true, autoCapEnabled = true)
+        assertEquals(ModifierState.LATCHED, controller.uiState.value.modifiers.shift)
+        controller.onKeyPressed(keyH, multiActionToggle = true, autoCapEnabled = true)
+        controller.onKeyPressed(keyI, multiActionToggle = true, autoCapEnabled = true)
+
+        // Enter also latches Shift for the new line
+        controller.onKeyPressed(KeyAction.Enter, multiActionToggle = true, autoCapEnabled = true)
+        assertEquals(ModifierState.LATCHED, controller.uiState.value.modifiers.shift)
+        controller.onKeyPressed(keyI, multiActionToggle = true, autoCapEnabled = true)
+
+        assertEquals(listOf("H", "i", " ", "c", ".", " ", "H", "i", "I"), dispatcher.committed)
+        assertEquals(1, dispatcher.enters)
+    }
+
+    @Test
+    fun autoCapitalizationRespectsDisabledSetting() {
+        val dispatcher = FakeDispatcher()
+        val controller = KeyboardController(dispatcher)
+        val keyH = KeyAction.Character("h", "H", KeyEvent.KEYCODE_H)
+        val keyDot = KeyAction.Character(".", ">", KeyEvent.KEYCODE_PERIOD)
+
+        controller.syncSentenceState(expectingCap = true, autoCapEnabled = false)
+        assertEquals(ModifierState.OFF, controller.uiState.value.modifiers.shift)
+
+        controller.onKeyPressed(keyH, multiActionToggle = true, autoCapEnabled = false)
+        controller.onKeyPressed(keyDot, multiActionToggle = true, autoCapEnabled = false)
+        controller.onKeyPressed(KeyAction.Space, multiActionToggle = true, autoCapEnabled = false)
+        controller.onKeyPressed(keyH, multiActionToggle = true, autoCapEnabled = false)
+
+        assertEquals(listOf("h", ".", " ", "h"), dispatcher.committed)
     }
 
     @Test
@@ -105,20 +160,17 @@ class KeyboardControllerTest {
         assertTrue(controller.uiState.value.modifiers.fn)
         assertEquals(KeyboardLayer.FUNCTION_NAV, controller.uiState.value.layer)
 
-        // Alt + F4
         controller.onKeyPressed(KeyAction.AltModifier, multiActionToggle = false)
         controller.onKeyPressed(KeyAction.SpecialKey(KeyEvent.KEYCODE_F4, "F4"), multiActionToggle = false)
         val (code, meta) = dispatcher.keyEvents.first()
         assertEquals(KeyEvent.KEYCODE_F4, code)
         assertTrue((meta and KeyEvent.META_ALT_ON) != 0)
 
-        // Shift + Tab
         controller.onKeyPressed(KeyAction.ShiftModifier, multiActionToggle = false)
         controller.onKeyPressed(KeyAction.SpecialKey(KeyEvent.KEYCODE_TAB, "TAB"), multiActionToggle = false)
         assertEquals(1, dispatcher.tabs.size)
         assertTrue((dispatcher.tabs.first() and KeyEvent.META_SHIFT_ON) != 0)
 
-        // Disabling Flex Mode exits Fn layer back to ALPHA
         controller.onFlexModeChanged(false)
         assertFalse(controller.uiState.value.modifiers.fn)
         assertEquals(KeyboardLayer.ALPHA, controller.uiState.value.layer)
