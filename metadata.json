@@ -1,0 +1,6 @@
+{
+  "name": "NullKey",
+  "description": "Minimalist offline-only FOSS Android keyboard with zero history, zero learning, and full Tab, Shift, Ctrl, Alt, and Function (F1-F12) key support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

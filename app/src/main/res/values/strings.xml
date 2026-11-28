@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">NullKey</string>
+    <string name="ime_service_label">NullKey (Offline)</string>
+    <string name="ime_subtype_en_us">English (US) · Developer</string>
+</resources>
